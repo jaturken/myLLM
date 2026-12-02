@@ -13,8 +13,9 @@ Implemented so far:
 - Layer normalization, GELU activation and feed-forward network
 - Transformer block with pre-norm and residual (shortcut) connections
 - Greedy text generation (`generate_text_simple`)
+- Text generation with temperature sampling, top-k filtering and end-of-sequence stopping (`generate`)
 
-Not implemented yet: training loop, loss computation, sampling strategies (temperature, top-k), loading pretrained weights and fine-tuning. The model is currently **untrained** (randomly initialized), so generated text is gibberish. That is expected.
+Not implemented yet: training loop, loss computation, loading pretrained weights and fine-tuning. The model is currently **untrained** (randomly initialized), so generated text is gibberish. That is expected.
 
 ## Requirements
 
@@ -47,7 +48,8 @@ The demo feeds the prompt `"Hello, I am"` through an untrained `GPTModel` and pr
 ├── main.py                    # Demo script: tokenize, generate, decode
 ├── src/myllm/
 │   ├── constants.py           # GPT_CONFIG_124M model configuration
-│   ├── generate_text.py       # generate_text_simple (greedy decoding)
+│   ├── generate_text.py       # generate_text_simple (greedy), generate (sampling)
+│   ├── tokenization.py        # text_to_token_ids, token_ids_to_text
 │   └── core/
 │       ├── gpt.py             # GPTModel: embeddings + transformer blocks + output head
 │       ├── transformer.py     # TransformerBlock
@@ -97,6 +99,25 @@ out = generate_text_simple(
 )
 print(tokenizer.decode(out.squeeze(0).tolist()))
 ```
+
+To sample instead of always picking the most likely token, use `generate` (continuing from the snippet above):
+
+```python
+from myllm.generate_text import generate
+from myllm.tokenization import text_to_token_ids, token_ids_to_text
+
+out = generate(
+    model=model,
+    idx=text_to_token_ids("Every effort moves you", tokenizer),
+    max_new_tokens=15,
+    context_size=GPT_CONFIG_124M["context_length"],
+    temperature=1.4,  # 0.0 (default) means greedy decoding
+    top_k=25,  # sample only from the 25 most likely tokens
+)
+print(token_ids_to_text(out, tokenizer))
+```
+
+Passing `eos_id` stops generation when that token is produced; this works only with a batch size of 1.
 
 ## Architecture overview
 
