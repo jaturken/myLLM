@@ -9,5 +9,8 @@ wheels/
 # Virtual environments
 .venv
 
-# Downloaded model checkpoints
+# Downloaded model checkpoints and training outputs
 /models/
+
+# Downloaded training data
+/data/
