@@ -15,8 +15,12 @@ Implemented so far:
 - Greedy text generation (`generate_text_simple`)
 - Text generation with temperature sampling, top-k filtering and end-of-sequence stopping (`generate`)
 - Downloading OpenAI's pretrained GPT-2 weights (124M, 355M, 774M, 1558M) and loading them into `GPTModel`, without TensorFlow (`myllm.pretrained`)
+- Sliding-window dataset and dataloader for next-token prediction (`GPTDatasetV1`, `create_dataloader_v1`)
+- Cross-entropy loss over a batch or a whole dataloader (`calc_loss_batch`, `calc_loss_loader`)
+- Pretraining loop with periodic train/validation evaluation and a sample after each epoch (`train_model_simple`), plus the [`train.py`](#training) script
+- Saving and loading model and optimizer checkpoints (`save_checkpoint`, `load_checkpoint`)
 
-Not implemented yet: training loop, loss computation and fine-tuning. A freshly constructed `GPTModel` is **untrained** (randomly initialized), so its generated text is gibberish. That is expected. Load the [pretrained GPT-2 weights](#pretrained-gpt-2-weights) to get coherent text.
+Not implemented yet: fine-tuning. A freshly constructed `GPTModel` is **untrained** (randomly initialized), so its generated text is gibberish. That is expected. [Train it](#training) or load the [pretrained GPT-2 weights](#pretrained-gpt-2-weights) to get readable text.
 
 ## Requirements
 
@@ -36,6 +40,9 @@ uv sync
 # Run the demo: encode a prompt, generate 10 tokens, decode the result
 uv run main.py
 
+# Pretrain a small model on a short story (see "Training" below)
+uv run train.py
+
 # Run the tests
 uv run pytest
 ```
@@ -47,10 +54,13 @@ The demo feeds the prompt `"Hello, I am"` through an untrained `GPTModel` and pr
 ```
 .
 ├── main.py                    # Demo script: tokenize, generate, decode
+├── train.py                   # Training script: pretrain on "The Verdict", plot losses, save
 ├── src/myllm/
 │   ├── constants.py           # GPT_CONFIG_124M, GPT2_MODEL_CONFIGS, gpt2_config()
+│   ├── data.py                # GPTDatasetV1, create_dataloader_v1, load_text
 │   ├── generate_text.py       # generate_text_simple (greedy), generate (sampling)
 │   ├── tokenization.py        # text_to_token_ids, token_ids_to_text
+│   ├── training.py            # loss, train_model_simple, evaluate_model, checkpoints, get_device
 │   ├── pretrained/
 │   │   ├── gpt2.py            # download_gpt2, load_gpt2, load_gpt2_params, load_weights_into_gpt
 │   │   └── tf_checkpoint.py   # read_tf_checkpoint: TensorFlow checkpoint reader (numpy only)
@@ -122,6 +132,47 @@ print(token_ids_to_text(out, tokenizer))
 ```
 
 Passing `eos_id` stops generation when that token is produced; this works only with a batch size of 1.
+
+## Training
+
+[train.py](train.py) repeats the book's chapter 5 pretraining run. It trains a GPT-2 124M model from scratch on Edith Wharton's short story *The Verdict*: about 5,000 tokens, split 90% for training and 10% for validation. The model's context length is shortened to 256 tokens.
+
+```bash
+uv run train.py
+```
+
+The script:
+
+1. Downloads the story to `data/the-verdict.txt` on the first run.
+2. Prints the loss of the untrained model, which is about 11, close to `ln(50257)`, i.e. a uniform guess over the vocabulary.
+3. Trains for 10 epochs with AdamW (learning rate 4e-4, weight decay 0.1, batch size 2). Every 5 steps it prints the training and validation loss, and after each epoch it prints a greedy sample.
+4. Writes `models/the-verdict/model_and_optimizer.pth` (about 1.9 GB, as AdamW keeps two extra values per weight) and `models/the-verdict/loss-plot.pdf`.
+5. Prints a sampled continuation of `"Every effort moves you"` (`top_k=25`, `temperature=1.4`).
+
+The hyperparameters are `TRAIN_CONFIG` and `SETTINGS` at the top of the script. Training uses CUDA if available, then MPS (PyTorch 2.9 or newer), then the CPU. On a CPU, one epoch takes about 2 minutes.
+
+The first losses match the book's output exactly: `Ep 1 (Step 000000): Train loss 9.781, Val loss 9.933`. By the end, the book reports a training loss below 1 and a validation loss that stays around 6.4. The model memorizes this tiny training set (overfitting) instead of learning general language. The run is for learning the mechanics; for a capable model, load the [pretrained GPT-2 weights](#pretrained-gpt-2-weights).
+
+The building blocks live in `myllm.data` and `myllm.training`:
+
+```python
+import torch
+
+from myllm.constants import GPT_CONFIG_124M
+from myllm.core.gpt import GPTModel
+from myllm.training import load_checkpoint
+
+# Resume training from the checkpoint written by train.py
+model = GPTModel({**GPT_CONFIG_124M, "context_length": 256})
+optimizer = torch.optim.AdamW(model.parameters(), lr=4e-4, weight_decay=0.1)
+load_checkpoint("models/the-verdict/model_and_optimizer.pth", model, optimizer)
+model.train()  # or model.eval() to generate text
+```
+
+- `create_dataloader_v1(text, batch_size, max_length, stride, ...)` turns text into (input, target) batches, where the targets are the inputs shifted by one token.
+- `calc_loss_batch` / `calc_loss_loader` compute the cross-entropy loss. Perplexity is `torch.exp(loss)`.
+- `train_model_simple(...)` runs the training loop and returns the train losses, validation losses and tokens seen at each evaluation.
+- `save_checkpoint(path, model, optimizer=None)` saves the weights, and the optimizer state if one is given.
 
 ## Pretrained GPT-2 weights
 
