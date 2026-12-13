@@ -12,6 +12,7 @@ dependencies = [
     "tiktoken>=0.5.1",
     "tqdm>=4.66.1",
     "numpy>=1.26",
+    "pandas>=2.2.1",
 ]
 
 [build-system]
@@ -23,7 +24,6 @@ dev = [
     "pytest>=9.1.1",
     "jupyterlab>=4.0",
     "matplotlib>=3.7.1",
-    "pandas>=2.2.1",
 ]
 
 [tool.uv]
