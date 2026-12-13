@@ -16,6 +16,7 @@ from myllm.finetuning.classification.spam_data import (
     SpamDataset,
     create_balanced_dataset,
     download_and_unzip_spam_data,
+    prepare_spam_datasets,
     random_split,
 )
 
@@ -177,3 +178,29 @@ def test_spam_data_reproduces_book_numbers(tmp_path, tokenizer):
 
     assert train_dataset.max_length == 120
     assert test_dataset[0][0].shape == (120,)
+
+
+def test_prepare_spam_datasets_splits_and_pads_the_data(tmp_path, tokenizer):
+    # 10 ham and 4 spam messages: balancing keeps 4 of each, so 8 rows
+    messages = [("ham", f"ham message number {i}") for i in range(10)]
+    messages += [("spam", f"spam message number {i}") for i in range(4)]
+    zip_path = tmp_path / "server" / "sms+spam+collection.zip"
+    zip_path.parent.mkdir()
+    with zipfile.ZipFile(zip_path, "w") as zip_ref:
+        zip_ref.writestr(
+            "SMSSpamCollection", "".join(f"{label}\t{text}\n" for label, text in messages)
+        )
+    data_dir = tmp_path / "data"
+
+    train_dataset, val_dataset, test_dataset = prepare_spam_datasets(
+        data_dir,
+        tokenizer,
+        train_frac=0.5,
+        validation_frac=0.25,
+        urls=(zip_path.as_uri(),),
+    )
+
+    assert (len(train_dataset), len(val_dataset), len(test_dataset)) == (4, 2, 2)
+    assert val_dataset.max_length == test_dataset.max_length == train_dataset.max_length
+    assert all(0 <= label.item() <= 1 for _, label in train_dataset)
+    assert (data_dir / "train.csv").is_file() and (data_dir / "test.csv").is_file()

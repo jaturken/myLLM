@@ -19,6 +19,7 @@ from myllm.finetuning.classification import (
     calc_loss_batch,
     calc_loss_loader,
     classify_review,
+    make_classifier,
     train_classifier_simple,
 )
 from myllm.training import load_checkpoint
@@ -53,8 +54,7 @@ def model():
     """A tiny GPTModel with a classification head, as chapter 6 builds it."""
     torch.manual_seed(123)
     model = GPTModel(TINY_CONFIG)
-    model.out_head = torch.nn.Linear(TINY_CONFIG["emb_dim"], NUM_CLASSES)
-    return model
+    return make_classifier(model, NUM_CLASSES)
 
 
 def make_loader(num_examples=32, seed=0, shuffle=False, drop_last=True):
@@ -153,8 +153,7 @@ def gpt2_vocab_classifier():
     """The tiny classifier with GPT-2's vocabulary, so it accepts real tokenizer output."""
     torch.manual_seed(123)
     model = GPTModel({**TINY_CONFIG, "vocab_size": 50257})
-    model.out_head = torch.nn.Linear(TINY_CONFIG["emb_dim"], NUM_CLASSES)
-    return model
+    return make_classifier(model, NUM_CLASSES)
 
 
 def test_classify_review_pads_and_truncates_to_max_length(gpt2_vocab_classifier, tokenizer):
@@ -205,10 +204,25 @@ def test_classify_review_rejects_bad_max_length(gpt2_vocab_classifier, tokenizer
     reason=f"Finetuned spam classifier not found at {SPAM_CLASSIFIER_PATH} (run finetune.py)",
 )
 def test_finetuned_classifier_reproduces_book_examples(tokenizer):
-    model = GPTModel({**gpt2_config("124M"), "drop_rate": 0.0})
-    model.out_head = torch.nn.Linear(768, NUM_CLASSES)  # the head finetune.py trains
+    model = make_classifier(GPTModel({**gpt2_config("124M"), "drop_rate": 0.0}), NUM_CLASSES)
     load_checkpoint(SPAM_CLASSIFIER_PATH, model, map_location=DEVICE)
 
     # The results printed in section 6.8 of the book, with the training length of 120 tokens
     assert classify_review(SPAM_TEXT, model, tokenizer, DEVICE, max_length=120) == "spam"
     assert classify_review(HAM_TEXT, model, tokenizer, DEVICE, max_length=120) == "not spam"
+
+
+def test_make_classifier_trains_only_the_head_last_block_and_final_norm():
+    model = make_classifier(GPTModel(TINY_CONFIG), NUM_CLASSES)
+
+    assert model.out_head.out_features == NUM_CLASSES
+    assert model.out_head.in_features == TINY_CONFIG["emb_dim"]
+    trainable = {name for name, p in model.named_parameters() if p.requires_grad}
+    assert trainable == {
+        name
+        for name, _ in model.named_parameters()
+        if name.startswith(
+            ("out_head.", "final_norm.", f"trf_blocks.{TINY_CONFIG['n_layers'] - 1}.")
+        )
+    }
+    assert trainable  # something is left to train

@@ -6,11 +6,13 @@
 
 from .dataset import SpamDataset, create_balanced_dataset, random_split
 from .download import SPAM_DATA_URLS, download_and_unzip_spam_data
+from .prepare import prepare_spam_datasets
 
 __all__ = [
     "SPAM_DATA_URLS",
     "SpamDataset",
     "create_balanced_dataset",
     "download_and_unzip_spam_data",
+    "prepare_spam_datasets",
     "random_split",
 ]

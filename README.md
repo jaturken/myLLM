@@ -73,8 +73,10 @@ The demo feeds the prompt `"Hello, I am"` through an untrained `GPTModel` and pr
 │   │       ├── loss.py        # calc_loss_batch, calc_loss_loader: last-token cross-entropy
 │   │       ├── accuracy.py    # calc_accuracy_loader: last-token predictions
 │   │       ├── training.py    # train_classifier_simple, evaluate_model
+│   │       ├── model.py       # make_classifier: new 2-class head, freeze all but the last block
 │   │       ├── inference.py   # classify_review: classify one message
 │   │       └── spam_data/     # Chapter 6 dataset: the SMS Spam Collection
+│   │           ├── prepare.py  # prepare_spam_datasets: download, split, tokenize
 │   │           ├── download.py # download_and_unzip_spam_data
 │   │           └── dataset.py  # create_balanced_dataset, random_split, SpamDataset
 │   ├── pretrained/
@@ -325,11 +327,10 @@ import torch
 
 from myllm.constants import gpt2_config
 from myllm.core.gpt import GPTModel
-from myllm.finetuning.classification import classify_review
+from myllm.finetuning.classification import classify_review, make_classifier
 from myllm.training import load_checkpoint
 
-model = GPTModel({**gpt2_config("124M"), "drop_rate": 0.0})
-model.out_head = torch.nn.Linear(768, 2)  # the classification head
+model = make_classifier(GPTModel({**gpt2_config("124M"), "drop_rate": 0.0}), 2)  # 2 classes
 load_checkpoint("models/spam-classifier/review_classifier.pth", model, map_location="cpu")
 model.eval()
 

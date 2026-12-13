@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import pandas as pd
 import tiktoken
 import torch
 from torch.utils.data import DataLoader
@@ -21,14 +20,10 @@ from myllm.core.gpt import GPTModel
 from myllm.finetuning.classification import (
     calc_accuracy_loader,
     classify_review,
+    make_classifier,
     train_classifier_simple,
 )
-from myllm.finetuning.classification.spam_data import (
-    SpamDataset,
-    create_balanced_dataset,
-    download_and_unzip_spam_data,
-    random_split,
-)
+from myllm.finetuning.classification.spam_data import prepare_spam_datasets
 from myllm.pretrained import (
     download_gpt2,
     gpt2_config_from_hparams,
@@ -113,32 +108,17 @@ def main():
     # Download and prepare dataset
     ##############################
 
-    data_file_path = download_and_unzip_spam_data(DATA_DIR)
-    df = pd.read_csv(data_file_path, sep="\t", header=None, names=["Label", "Text"])
-    balanced_df = create_balanced_dataset(df)
-    balanced_df["Label"] = balanced_df["Label"].map({"ham": 0, "spam": 1})
-
-    train_df, validation_df, test_df = random_split(
-        balanced_df, SETTINGS["train_frac"], SETTINGS["validation_frac"]
+    tokenizer = tiktoken.get_encoding("gpt2")
+    train_dataset, val_dataset, test_dataset = prepare_spam_datasets(
+        DATA_DIR,
+        tokenizer,
+        train_frac=SETTINGS["train_frac"],
+        validation_frac=SETTINGS["validation_frac"],
     )
-    train_df.to_csv(DATA_DIR / "train.csv", index=None)
-    validation_df.to_csv(DATA_DIR / "validation.csv", index=None)
-    test_df.to_csv(DATA_DIR / "test.csv", index=None)
 
     ##############################
     # Create data loaders
     ##############################
-
-    tokenizer = tiktoken.get_encoding("gpt2")
-
-    # Pad the validation and test sets to the longest training message
-    train_dataset = SpamDataset(DATA_DIR / "train.csv", tokenizer, max_length=None)
-    val_dataset = SpamDataset(
-        DATA_DIR / "validation.csv", tokenizer, max_length=train_dataset.max_length
-    )
-    test_dataset = SpamDataset(
-        DATA_DIR / "test.csv", tokenizer, max_length=train_dataset.max_length
-    )
 
     torch.manual_seed(123)
     train_loader = DataLoader(
@@ -186,20 +166,9 @@ def main():
     # Modify pretrained model
     ##############################
 
-    # Freeze the model, then make only the new output head, the last transformer block and the
-    # final LayerNorm trainable
-    for param in model.parameters():
-        param.requires_grad = False
-
     torch.manual_seed(123)
-    model.out_head = torch.nn.Linear(in_features=model_config["emb_dim"], out_features=NUM_CLASSES)
+    model = make_classifier(model, NUM_CLASSES)
     model.to(device)  # no assignment model = model.to(device) necessary for nn.Module classes
-
-    for param in model.trf_blocks[-1].parameters():
-        param.requires_grad = True
-
-    for param in model.final_norm.parameters():
-        param.requires_grad = True
 
     ##############################
     # Finetune modified model
