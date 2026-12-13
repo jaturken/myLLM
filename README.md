@@ -20,7 +20,7 @@ Implemented so far:
 - Pretraining loop with periodic train/validation evaluation and a sample after each epoch (`train_model_simple`), plus the [`train.py`](#training) script
 - Saving and loading model and optimizer checkpoints (`save_checkpoint`, `load_checkpoint`)
 - The chapter 6 spam dataset: downloading the SMS Spam Collection, balancing the classes, splitting it into train/validation/test sets, and a padded `SpamDataset` (`myllm.finetuning.classification.spam_data`, see [Spam dataset](#spam-dataset))
-- Classification finetuning: last-token loss and accuracy, a training loop that tracks both, and classifying new messages (`classify_review`) (`myllm.finetuning.classification`), plus the [`finetune.py`](#finetuning-for-classification) script that turns GPT-2 into a spam classifier
+- Classification finetuning: last-token loss and accuracy, a training loop that tracks both, and classifying new messages (`classify_review`) (`myllm.finetuning.classification`), plus the [`train-spam-classifier`](#finetuning-for-classification) command that turns GPT-2 into a spam classifier
 
 Not implemented yet: instruction finetuning (chapter 7). A freshly constructed `GPTModel` is **untrained** (randomly initialized), so its generated text is gibberish. That is expected. [Train it](#training) or load the [pretrained GPT-2 weights](#pretrained-gpt-2-weights) to get readable text.
 
@@ -29,7 +29,7 @@ Not implemented yet: instruction finetuning (chapter 7). A freshly constructed `
 - Python 3.14 (see [.python-version](.python-version))
 - [uv](https://docs.astral.sh/uv/) for dependency management
 
-Runtime dependencies: `torch`, `tiktoken`, `tqdm`, `numpy`, `pandas`. The dev group adds `pytest`, `jupyterlab` and `matplotlib`. TensorFlow, which the book uses to read OpenAI's GPT-2 checkpoints, is not needed: this project reads them with numpy.
+Runtime dependencies: `torch`, `tiktoken`, `tqdm`, `numpy`, `pandas`. The dev group adds `pytest`, `jupyterlab` and `matplotlib`; `train.py` and `train-spam-classifier` need `matplotlib` for their plots. TensorFlow, which the book uses to read OpenAI's GPT-2 checkpoints, is not needed: this project reads them with numpy.
 
 Supported platforms: Linux, Windows and Apple Silicon macOS. Intel macOS is not supported because its torch builds have no Python 3.14 wheels.
 
@@ -46,7 +46,7 @@ uv run main.py
 uv run train.py
 
 # Finetune GPT-2 as a spam classifier (see "Finetuning for classification" below)
-uv run finetune.py
+uv run train-spam-classifier
 
 # Run the tests
 uv run pytest
@@ -60,7 +60,6 @@ The demo feeds the prompt `"Hello, I am"` through an untrained `GPTModel` and pr
 .
 ├── main.py                    # Demo script: tokenize, generate, decode
 ├── train.py                   # Training script: pretrain on "The Verdict", plot losses, save
-├── finetune.py                # Finetuning script: GPT-2 spam classifier, plot, save
 ├── src/myllm/
 │   ├── constants.py           # GPT_CONFIG_124M, GPT2_MODEL_CONFIGS, gpt2_config()
 │   ├── data.py                # GPTDatasetV1, create_dataloader_v1, load_text
@@ -75,6 +74,7 @@ The demo feeds the prompt `"Hello, I am"` through an untrained `GPTModel` and pr
 │   │       ├── training.py    # train_classifier_simple, evaluate_model
 │   │       ├── model.py       # make_classifier: new 2-class head, freeze all but the last block
 │   │       ├── inference.py   # classify_review: classify one message
+│   │       ├── train_spam_classifier.py  # Chapter 6 run: GPT-2 spam classifier, plots, save
 │   │       └── spam_data/     # Chapter 6 dataset: the SMS Spam Collection
 │   │           ├── prepare.py  # prepare_spam_datasets: download, split, tokenize
 │   │           ├── download.py # download_and_unzip_spam_data
@@ -287,11 +287,15 @@ The book switched this download from `urllib` to `requests`, because `urllib` ca
 
 ## Finetuning for classification
 
-[finetune.py](finetune.py) repeats the book's chapter 6 run. It turns the pretrained GPT-2 124M into a spam classifier, trained on the [spam dataset](#spam-dataset).
+The `train-spam-classifier` command repeats the book's chapter 6 run. It turns the pretrained GPT-2 124M into a spam classifier, trained on the [spam dataset](#spam-dataset). The code is in [train_spam_classifier.py](src/myllm/finetuning/classification/train_spam_classifier.py).
 
 ```bash
-uv run finetune.py
+uv run train-spam-classifier
+# or, equivalently
+uv run python -m myllm.finetuning.classification.train_spam_classifier
 ```
+
+Run it from the repository root: the data and outputs go to `data/` and `models/` under the current directory.
 
 The script:
 
@@ -315,11 +319,11 @@ The output matches the book's exactly, line for line, from the first evaluation 
 
 Training uses CUDA if available, then MPS, then the CPU. The finetuning takes about 40 minutes on a CPU (the book reports about 1 minute on an Apple M-series GPU).
 
-`uv run finetune.py --test_mode` runs the same steps with a tiny untrained model on the CPU, so nothing large is downloaded and the run takes about 20 seconds. It checks that the script works; the accuracy stays around 50%. Its outputs go to `models/spam-classifier-test-mode/`.
+`uv run train-spam-classifier --test_mode` runs the same steps with a tiny untrained model on the CPU, so nothing large is downloaded and the run takes about 20 seconds. It checks that the script works; the accuracy stays around 50%. Its outputs go to `models/spam-classifier-test-mode/`.
 
 The model classifies a message by the logits of its last token. Because of causal attention, the last token is the only one that has seen the whole message. That is why `myllm.finetuning.classification` has its own `calc_loss_batch`, `calc_loss_loader` and `evaluate_model`: they have the same names as chapter 5's functions in `myllm.training`, but use only the last token. It also adds `calc_accuracy_loader` and `train_classifier_simple`, which returns the losses, the accuracies after each epoch and the number of examples seen.
 
-To use the finetuned model, rebuild it the way `finetune.py` does, load the weights, and classify messages with `classify_review`:
+To use the finetuned model, rebuild it the way `train_spam_classifier` does, load the weights, and classify messages with `classify_review`:
 
 ```python
 import tiktoken

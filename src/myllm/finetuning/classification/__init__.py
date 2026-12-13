@@ -11,7 +11,9 @@ token are used: thanks to causal attention, it is the only token that has seen t
 ``make_classifier`` prepares the model for finetuning, and ``classify_review`` uses the
 finetuned model on new text.
 
-The chapter 6 dataset, the SMS Spam Collection, is in the ``spam_data`` subpackage.
+The chapter 6 dataset, the SMS Spam Collection, is in the ``spam_data`` subpackage. The
+chapter 6 run, which turns GPT-2 into a spam classifier, is the ``train_spam_classifier``
+module (``uv run train-spam-classifier``).
 """
 
 from .accuracy import calc_accuracy_loader

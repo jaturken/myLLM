@@ -201,7 +201,10 @@ def test_classify_review_rejects_bad_max_length(gpt2_vocab_classifier, tokenizer
 
 @pytest.mark.skipif(
     not SPAM_CLASSIFIER_PATH.is_file(),
-    reason=f"Finetuned spam classifier not found at {SPAM_CLASSIFIER_PATH} (run finetune.py)",
+    reason=(
+        f"Finetuned spam classifier not found at {SPAM_CLASSIFIER_PATH} "
+        "(run `uv run train-spam-classifier`)"
+    ),
 )
 def test_finetuned_classifier_reproduces_book_examples(tokenizer):
     model = make_classifier(GPTModel({**gpt2_config("124M"), "drop_rate": 0.0}), NUM_CLASSES)
@@ -226,3 +229,10 @@ def test_make_classifier_trains_only_the_head_last_block_and_final_norm():
         )
     }
     assert trainable  # something is left to train
+
+
+def test_train_spam_classifier_script_imports():
+    # The chapter 6 run lives in the package; importing it must not start a run
+    from myllm.finetuning.classification import train_spam_classifier
+
+    assert callable(train_spam_classifier.main)

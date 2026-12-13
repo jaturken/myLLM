@@ -4,8 +4,16 @@
 #   - Code repository: https://github.com/rasbt/LLMs-from-scratch
 # Licensed under the Apache License, Version 2.0; see the LICENSE.txt file in this directory.
 
-# This file can be run as a standalone script.
-# It finetunes GPT-2 124M as a spam classifier, as in chapter 6 of the book.
+"""Finetune GPT-2 124M as a spam classifier, as in chapter 6 of the book.
+
+Run it from the repository root, since the data and outputs go to ``data/`` and ``models/``
+under the current directory::
+
+    uv run train-spam-classifier
+    uv run python -m myllm.finetuning.classification.train_spam_classifier
+
+Add ``--test_mode`` for a quick check with a tiny untrained model on the CPU.
+"""
 
 import argparse
 import time
@@ -17,13 +25,6 @@ import torch
 from torch.utils.data import DataLoader
 
 from myllm.core.gpt import GPTModel
-from myllm.finetuning.classification import (
-    calc_accuracy_loader,
-    classify_review,
-    make_classifier,
-    train_classifier_simple,
-)
-from myllm.finetuning.classification.spam_data import prepare_spam_datasets
 from myllm.pretrained import (
     download_gpt2,
     gpt2_config_from_hparams,
@@ -31,6 +32,14 @@ from myllm.pretrained import (
     load_weights_into_gpt,
 )
 from myllm.training import get_device, save_checkpoint
+
+from . import (
+    calc_accuracy_loader,
+    classify_review,
+    make_classifier,
+    train_classifier_simple,
+)
+from .spam_data import prepare_spam_datasets
 
 SETTINGS = {
     "learning_rate": 5e-5,
