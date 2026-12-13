@@ -10,18 +10,16 @@ This follows the chapter 5 weight-loading code of the book (``gpt_download.py`` 
 ``load_weights_into_gpt``), with TensorFlow replaced by ``tf_checkpoint.read_tf_checkpoint``.
 """
 
-import http.client
 import json
 import re
-import urllib.request
 from pathlib import Path
 
 import numpy as np
 import torch
-from tqdm import tqdm
 
 from ..constants import GPT_CONFIG_124M, GPT2_MODEL_CONFIGS
 from ..core.gpt import GPTModel
+from ..download import download_file
 from .tf_checkpoint import read_tf_checkpoint
 
 GPT2_SIZES = tuple(GPT2_MODEL_CONFIGS)  # ("124M", "355M", "774M", "1558M")
@@ -40,8 +38,6 @@ GPT2_FILES = (
 
 _BASE_URL = "https://openaipublic.blob.core.windows.net/gpt-2/models"
 _BACKUP_BASE_URL = "https://f001.backblazeb2.com/file/LLMs-from-scratch/gpt2"
-_CHUNK_SIZE = 1 << 20  # 1 MiB
-_TIMEOUT = 60  # seconds
 
 
 def download_gpt2(model_size="124M", models_dir="models/gpt2"):
@@ -60,46 +56,8 @@ def download_gpt2(model_size="124M", models_dir="models/gpt2"):
     model_dir.mkdir(parents=True, exist_ok=True)
     for filename in GPT2_FILES:
         urls = [f"{base}/{model_size}/{filename}" for base in (_BASE_URL, _BACKUP_BASE_URL)]
-        _download_file(urls, model_dir / filename)
+        download_file(urls, model_dir / filename)
     return model_dir
-
-
-def _download_file(urls, destination):
-    """Download ``destination`` from the first of ``urls`` that works."""
-    errors = []
-    for url in urls:
-        if errors:
-            print(f"Download failed ({errors[-1]}). Trying backup URL: {url}")
-        try:
-            _download(url, destination)
-            return
-        except (OSError, http.client.HTTPException) as e:  # URLError is an OSError
-            errors.append(f"{url}: {e}")
-    raise RuntimeError(f"Failed to download {destination.name}:\n  " + "\n  ".join(errors))
-
-
-def _download(url, destination):
-    with urllib.request.urlopen(url, timeout=_TIMEOUT) as response:
-        expected = int(response.headers.get("Content-Length", 0))
-        if expected and destination.is_file() and destination.stat().st_size == expected:
-            print(f"File already exists and is up-to-date: {destination}")
-            return
-
-        # Write to a temporary file first, so an interrupted download never looks complete
-        partial = destination.with_name(destination.name + ".part")
-        received = 0
-        with (
-            open(partial, "wb") as f,
-            tqdm(total=expected or None, unit="iB", unit_scale=True, desc=destination.name) as bar,
-        ):
-            while chunk := response.read(_CHUNK_SIZE):
-                f.write(chunk)
-                received += len(chunk)
-                bar.update(len(chunk))
-
-    if expected and received != expected:
-        raise OSError(f"incomplete download: got {received} of {expected} bytes")
-    partial.replace(destination)
 
 
 def load_gpt2_params(model_dir):
